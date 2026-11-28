@@ -436,23 +436,40 @@ public class BigQuerySparkTranslate {
 	}
 
 		private static String sparkInsertGetValueMappings(MatchedPattern insert_match, List<String> metaFields) {
-			CommaListIterator insert_list_iter = new CommaListIterator(insert_match.variableToValue.get("@@columns"), CommaListIterator.ListType.WITH_COLUMNS);
-			CommaListIterator select_list_iter = new CommaListIterator(insert_match.variableToValue.get("@@remainder"), CommaListIterator.ListType.SELECT);
+			// The VALUES clause can contain multiple rows, e.g. (1, 2), (3, 4)
+			CommaListIterator row_list_iter = new CommaListIterator(insert_match.variableToValue.get("@@remainder"), CommaListIterator.ListType.WITH_COLUMNS);
+
+			List<String> rows = new ArrayList<String>();
+			while (!row_list_iter.IsDone()) {
+				String row = row_list_iter.GetFullExpression().trim();
+				if (row.startsWith("(") && row.endsWith(")")) {
+					row = row.substring(1, row.length() - 1);
+				}
+				rows.add("(" + sparkInsertGetRowMappings(insert_match.variableToValue.get("@@columns"), row, metaFields) + ")");
+				row_list_iter.Next();
+			}
+			return String.join(",\r\n", rows);
+		}
+
+		private static String sparkInsertGetRowMappings(String columns, String values, List<String> metaFields) {
+			CommaListIterator insert_list_iter = new CommaListIterator(columns, CommaListIterator.ListType.WITH_COLUMNS);
+			// Values cannot have aliases, so they are not split like a SELECT list (which would turn -1 into -)
+			CommaListIterator value_list_iter = new CommaListIterator(values, CommaListIterator.ListType.WITH_COLUMNS);
 
 			Map<String, String> mappings = new HashMap<String, String>();
 
-			// Iterates the insert column list and the SELECT list in parallel
+			// Iterates the insert column list and the value list in parallel
 			while (!insert_list_iter.IsDone()) {
-				if (select_list_iter.IsDone()) {
+				if (value_list_iter.IsDone()) {
 					break;
 				}
 				final String column_expr = insert_list_iter.GetFullExpression().toLowerCase();
-				String select_expr = select_list_iter.GetExpressionPrefix();
+				String value_expr = value_list_iter.GetFullExpression();
 
-				mappings.put(column_expr.trim(), select_expr.trim());
+				mappings.put(column_expr.trim(), value_expr.trim());
 
 				insert_list_iter.Next();
-				select_list_iter.Next();
+				value_list_iter.Next();
 			}
 
 			// re-construct the definitions to explicitly match table structure
@@ -544,7 +561,7 @@ public class BigQuerySparkTranslate {
 			sql += ";";
 		}
 
-		String this_pattern = "INSERT INTO @@target (@@columns) VALUES (@@remainder);";
+		String this_pattern = "INSERT INTO @@target (@@columns) VALUES @@remainder;";
 		List<Block> insert_pattern = SqlTranslate.parseSearchPattern(this_pattern);
 		MatchedPattern insert_match = SqlTranslate.search(sql, insert_pattern, 0);
 
@@ -568,7 +585,7 @@ public class BigQuerySparkTranslate {
 			String mappings = sparkInsertGetValueMappings(insert_match, metaFields);
 
 			sql = "INSERT INTO " + target_table + "\r\n" + "VALUES\r\n" +
-					"(" + mappings + ")";
+					mappings;
 
 			return sql.replaceAll(";", "");
 		}
