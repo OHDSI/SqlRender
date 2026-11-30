@@ -398,6 +398,25 @@ public class BigQuerySparkTranslate {
 		return metaFields;
 	}
 
+	/**
+	 * Removes the semicolons from a statement, except those inside quotes (for example in string literals).
+	 *
+	 * @param sql - a single SQL statement
+	 * @return the statement without unquoted semicolons
+	 */
+	private static String removeSemicolons(String sql) {
+		StringBuilder result = new StringBuilder();
+		int cursor = 0;
+		for (StringUtils.Token token : StringUtils.tokenizeSql(sql)) {
+			if (token.text.equals(";") && !token.inQuotes) {
+				result.append(sql, cursor, token.start);
+				cursor = token.end;
+			}
+		}
+		result.append(sql, cursor, sql.length());
+		return result.toString();
+	}
+
 	private static String sparkCreateTable(String sql) {
 		if (!sql.endsWith(";")) {
 			sql += ";";
@@ -432,7 +451,7 @@ public class BigQuerySparkTranslate {
 					+ table_name + " WHERE 1 = 0";
 		}
 
-		return sql.replaceAll(";", "");
+		return removeSemicolons(sql);
 	}
 
 		private static String sparkInsertGetValueMappings(MatchedPattern insert_match, List<String> metaFields) {
@@ -570,7 +589,7 @@ public class BigQuerySparkTranslate {
 			sql = "INSERT INTO " + target_table + "\r\n" + "VALUES\r\n" +
 					"(" + mappings + ")";
 
-			return sql.replaceAll(";", "");
+			return removeSemicolons(sql);
 		}
 
 		this_pattern = "INSERT INTO @@target (@@columns) @@remainder;";
@@ -599,7 +618,7 @@ public class BigQuerySparkTranslate {
 					"INSERT INTO " + target_table + "\r\n select " + mappings + "\r\nfrom cte_wrapper";
 		}
 
-		return sql.replaceAll(";", "");
+		return removeSemicolons(sql);
 
 	}
 

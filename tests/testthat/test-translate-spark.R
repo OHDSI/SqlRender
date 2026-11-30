@@ -534,3 +534,22 @@ test_that("translate sql server -> spark ALTER TABLE ADD PRIMARY KEY", {
   sql <- translate("ALTER TABLE my_table ADD PRIMARY KEY (a);", targetDialect = "spark")
   expect_equal_ignore_spaces(sql, "ALTER TABLE my_table ADD PRIMARY KEY (a);")
 })
+
+test_that("translate sql server -> spark keeps semicolon in string literal", {
+  sql <- translate("SELECT CAST('a; b' AS VARCHAR(100)) AS name;", targetDialect = "spark")
+  expect_equal_ignore_spaces(sql, "SELECT CAST('a; b' AS STRING) AS name;")
+})
+
+test_that("translate sql server -> spark keeps semicolon in string literal in multiple statements", {
+  sql <- translate("SELECT 'a;b' AS x; INSERT INTO my_table (a, b) VALUES (1, 'c;d');", targetDialect = "spark")
+  expect_match(sql, "SELECT 'a;b' AS x;", fixed = TRUE)
+  expect_match(sql, "INSERT INTO my_table (a, b) VALUES (1, 'c;d');", fixed = TRUE)
+})
+
+test_that("translate sql server -> spark keeps semicolon in string literal after CREATE TABLE", {
+  sql <- translate("CREATE TABLE my_table (a INT, b VARCHAR(10)); INSERT INTO my_table (a, b) SELECT 1, 'c;d';",
+    targetDialect = "spark"
+  )
+  expect_match(sql, "WHERE 1 = 0;", fixed = TRUE)
+  expect_match(sql, "INSERT INTO my_table (a, b) SELECT 1, 'c;d';", fixed = TRUE)
+})
